@@ -24,31 +24,30 @@ caché, que se usa para acelerar ejecuciones posteriores.
 ## Pipeline preparado
 
 El workflow está en [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
-Se activa con cada `push`, cada evento de pull request configurado por defecto
-y manualmente mediante `workflow_dispatch`. Consta de un job que:
+Se activa con cada `push`, los eventos habituales de pull request y
+manualmente mediante `workflow_dispatch`. Ejecuta tres jobs independientes:
 
-1. Descarga el código del commit correspondiente.
-2. Prepara Node.js 22 y habilita la caché de npm.
-3. Ejecuta `npm ci`: instala las dependencias exactamente según
-   `package-lock.json`. Si el archivo no coincide con `package.json`, falla.
-4. Comprueba la sintaxis de los archivos JavaScript de `src` y `tests`.
-5. Ejecuta `node --test`, el mismo comando que usa `npm test`, y crea un
-   reporte JUnit XML.
-6. Sube el reporte como artefacto `reporte-pruebas`, incluso si las pruebas
-   fallan, siempre que el reporte se haya generado. Se solicita conservarlo
-   durante 7 días, sujeto a las políticas del repositorio.
+1. **Pruebas**: instala dependencias con `npm ci` y Node.js 22, verifica la
+   sintaxis y ejecuta las pruebas. Guarda el reporte JUnit como artefacto
+   `reporte-pruebas`, incluso cuando fallan las pruebas si se generó el archivo.
+2. **Código**: ESLint con `eslint-plugin-security` analiza `src` y falla ante
+   cualquier advertencia o error. Es un análisis de patrones, no una garantía
+   de seguridad; las advertencias pueden requerir revisión por falsos positivos.
+3. **Contenedor**: Hadolint analiza el Dockerfile y falla ante cualquier nivel
+   de hallazgo; después se construye y arranca la imagen, y Grype busca
+   vulnerabilidades en la imagen. Grype falla para severidades conocidas desde
+   `high` en adelante, incluyendo vulnerabilidades sin solución disponible;
+   las de severidad desconocida pueden aparecer sin activar ese umbral.
 
-Si un paso falla, el job queda marcado como fallido; el reporte se intenta
-subir después de las pruebas, pero no si se canceló la ejecución o no se llegó
-a ejecutarlas. Los registros de cada paso quedan disponibles en la ejecución.
-El artefacto contiene el reporte, **no** el microservicio empaquetado.
+Un fallo detiene los pasos posteriores del mismo job y hace fallar el workflow,
+pero los otros jobs independientes pueden continuar para dar sus resultados.
+Los artefactos se conservan hasta 7 días, sujetos a las políticas del repositorio.
+El escaneo de código no reemplaza un escáner de secretos ni de dependencias.
 
-Este proyecto no define un script de compilación: la comprobación de sintaxis
-no es una compilación. El pipeline tampoco levanta PostgreSQL ni el servicio,
-no prueba sus endpoints, no publica imágenes y no despliega nada. Actualmente
-solo hay una prueba que verifica que el modelo exporta algo; un resultado
-verde no garantiza que el registro, el login o la integración con la base de
-datos funcionen. Habría que agregar pruebas y etapas específicas para eso.
+El proyecto no tiene una etapa de compilación de JavaScript. La prueba existente
+solo verifica que el modelo exporta algo. El arranque del contenedor comprueba
+`/health` sin base de datos, no la integración con PostgreSQL, otros servicios
+ni el login. El workflow no publica la imagen ni despliega.
 
 No se necesitan secrets ni un archivo `.env` para este pipeline: las pruebas
 actuales no usan la base de datos. Para futuras etapas que sí necesiten
@@ -63,14 +62,14 @@ ubicado en `auth`, podés crear una rama:
 
 ```powershell
 git switch -c ci-github-actions
-git add .github\workflows\ci.yml README.md
+git add .github\workflows\ci.yml Dockerfile .dockerignore eslint.config.js package.json package-lock.json README.md
 git commit -m "Configurar integración continua"
 git push -u origin ci-github-actions
 ```
 (Texto de prueba)
 El `push` inicia una ejecución. En GitHub, abrí el repositorio y entrá a la
-pestaña **Actions**; seleccioná **CI**, la ejecución y el job **Comprobar y
-probar** para ver los pasos y sus logs. Al final de la página de la ejecución
+pestaña **Actions**; seleccioná **CI**, la ejecución y un job para ver los
+pasos y sus logs. Al final de la página de la ejecución
 aparece **Artifacts**, donde podés descargar `reporte-pruebas` si se generó.
 También podés abrir un PR hacia la rama principal: GitHub ejecutará el workflow
 para el PR y mostrará el resultado en sus checks.
@@ -93,6 +92,23 @@ npm test
 aparte se requiere configurar el entorno y, para las operaciones que la usan,
 PostgreSQL. Consultá las variables esperadas en [`.env.example`](.env.example);
 sus valores son ejemplos y deben reemplazarse en un entorno real.
+
+## Docker
+
+Desde esta carpeta, con Docker disponible:
+
+```powershell
+docker build -t entradasya-auth .
+docker run --rm -p 3001:3001 --env-file .env entradasya-auth
+```
+
+Configurá `.env` con valores reales antes de iniciar. `PORT` debe coincidir con
+el puerto interno publicado; el contenedor necesita una red y direcciones
+accesibles para PostgreSQL y los otros servicios. `localhost` dentro del
+contenedor se refiere al propio contenedor, no a la computadora anfitriona.
+La imagen contiene `schema.sql`; la inicialización de la base de datos sigue
+siendo un paso separado, por ejemplo `docker run --rm --env-file .env
+entradasya-auth npm run db:init`, con la red adecuada.
 
 ## Más información
 
