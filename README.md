@@ -35,9 +35,10 @@ manualmente mediante `workflow_dispatch`. Ejecuta tres jobs independientes:
    de seguridad; las advertencias pueden requerir revisión por falsos positivos.
 3. **Contenedor**: Hadolint analiza el Dockerfile y falla ante cualquier nivel
    de hallazgo; después se construye y arranca la imagen, y Grype busca
-   vulnerabilidades en la imagen. Grype falla para severidades conocidas desde
-   `high` en adelante, incluyendo vulnerabilidades sin solución disponible;
-   las de severidad desconocida pueden aparecer sin activar ese umbral.
+   vulnerabilidades en la imagen. Grype muestra los hallazgos en los logs,
+   pero no falla por vulnerabilidades de ninguna severidad (`fail-build: false`).
+   Esto no corrige ni elimina los riesgos; un error al ejecutar el escaneo
+   todavía puede hacer fallar el job.
 
 Un fallo detiene los pasos posteriores del mismo job y hace fallar el workflow,
 pero los otros jobs independientes pueden continuar para dar sus resultados.
